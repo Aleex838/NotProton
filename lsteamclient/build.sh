@@ -22,7 +22,7 @@ repo=$(cd "$here/.." && pwd)
 
 WINE_BUILD=${WINE_BUILD:-$repo/scratch/wine-build-dual}
 UNIX_ARCH=${UNIX_ARCH:-x86_64}
-MIN_VER=${MIN_VER:-15.0}
+MIN_VER=${MIN_VER:-14.0}
 case "$UNIX_ARCH" in
 	x86_64) unix_dir=x86_64-unix ;;
 	arm64) unix_dir=aarch64-unix ;;
@@ -126,7 +126,22 @@ if [ "$do_unix" -eq 1 ]; then
 	built=0
 	for cpp in $objs; do
 		o=$dll/${cpp%.cpp}.o
-		if [ ! -f "$o" ] || [ "$src/$cpp" -nt "$o" ]; then
+		object_min=""
+		if [ -f "$o" ]; then
+			object_min=$(xcrun vtool -show-build "$o" 2>/dev/null | awk '
+				$1 == "cmd" { cmd = $2 }
+				cmd == "LC_BUILD_VERSION" && $1 == "minos" { print $2; exit }
+				cmd == "LC_VERSION_MIN_MACOSX" && $1 == "version" { print $2; exit }')
+		fi
+		if [ ! -f "$o" ] || [ "$src/$cpp" -nt "$o" ] || [ -z "$object_min" ] || \
+			awk -v built="$object_min" -v wanted="$MIN_VER" 'BEGIN {
+				split(built, a, "."); split(wanted, b, ".")
+				for (i = 1; i <= 3; i++) {
+					if (a[i] + 0 > b[i] + 0) exit 0
+					if (a[i] + 0 < b[i] + 0) exit 1
+				}
+				exit 1
+			}'; then
 			echo "    CXX $cpp"
 			# shellcheck disable=SC2086
 			g++ $CXXFLAGS -c -o "$o" "$src/$cpp"
