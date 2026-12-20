@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 
 @testable import NotProtonApp
@@ -77,6 +76,23 @@ struct QuitAllTests {
     }
 }
 
+private final class QuitAllTestCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    func increment() {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+    }
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+}
+
 @Suite("Quit All Running Applications, finding what runs")
 struct QuitAllFindingTests {
 
@@ -149,9 +165,9 @@ struct QuitAllFindingTests {
         let dir = try scratchDirectory("quit-again")
         defer { try? FileManager.default.removeItem(at: dir) }
         let prefix = try scratchPrefix(in: dir)
-        let looks = Mutex(0)
+        let looks = QuitAllTestCounter()
         let model = PrefixesModel(libraries: { [prefix.library] }, installedTools: { [] }, findRunning: {
-            looks.withLock { $0 += 1 }
+            looks.increment()
             return $0
         })
         await model.load()
@@ -159,7 +175,7 @@ struct QuitAllFindingTests {
         await model.requestQuitAll()
         model.pendingConfirmation = nil
         await model.quitAll()
-        #expect(looks.withLock { $0 } == 2)
+        #expect(looks.value == 2)
     }
 
     @MainActor
